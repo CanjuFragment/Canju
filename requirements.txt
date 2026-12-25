@@ -1,0 +1,6 @@
+openai>=3.0
+requests
+python-dotenv
+huggingface_hub
+torch
+safetensors
