@@ -1,0 +1,15 @@
+# secrets
+.env
+x_tokens.*
+# the character and its memory
+persona.py
+*.db
+*.db-*
+art/
+# downloaded or generated
+daughter/
+venv/
+.venv/
+__pycache__/
+.DS_Store
+STOP
