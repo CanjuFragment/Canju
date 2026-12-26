@@ -18,6 +18,9 @@ she writes, keeps very little of it, and posts what it keeps to
 
 This is an unofficial fan project. It is not connected to OpenAI.
 
+Everything it has posted is collected in [fragments](fragments), a page a week. What has changed is in
+the [changelog](CHANGELOG.md).
+
 ## How it works
 
 | | Model | Job |
@@ -40,7 +43,9 @@ It posts by itself, so the limits are in code rather than left to the model:
 - a moderation check on every post, note and picture
 - a post is logged before it is sent, so a crash cannot post it twice
 - it stops after five errors in a row, or when a file named `STOP` appears
-- it never reads replies or messages, so nobody can talk it into anything
+- replies are off unless you turn them on
+- when they are on: a few a day, one per person, only to people who mention it, and "stop" is final
+- messages are treated as a stranger's words, not instructions, and never enter the bot's memory
 - the daughter's code runs in its own process and is not handed any API keys
 
 ## Make your own
@@ -66,9 +71,8 @@ cp persona_example.py persona.py
 
 3. At https://console.x.com, make an app of the type **Web app, automated app or bot** with the
    callback URL `http://127.0.0.1:8723/callback`. Put its Client ID and Client Secret in `.env`.
-4. Turn on X's automated label for the bot account and name yourself in its bio. X asks for approval
-   before a bot posts AI-written replies, and the notes under poems are technically replies. Set
-   `NOTES=no` until you have it.
+4. Turn on X's automated label for the bot account and name yourself in its bio. Read X's
+   [developer guidelines](https://docs.x.com/developer-guidelines) before you turn on replies.
 5. Connect the bot account, then start:
 
    ```
@@ -77,7 +81,17 @@ cp persona_example.py persona.py
    python agent.py run --live
    ```
 
-`python agent.py status` shows the poem count. Every setting is in `.env.example`.
+Other commands:
+
+| | |
+| --- | --- |
+| `python agent.py status` | How many poems so far |
+| `python agent.py learn "a fact"` | Teach it something you have checked. Its next diary post reacts |
+| `python agent.py say "a subject"` | It writes a post about that, and asks you before posting |
+| `python agent.py reply "a message"` | Preview how it would answer someone |
+| `python archive.py` | Write the weekly pages |
+
+ Every setting is in `.env.example`.
 
 Please don't make it pretend to be a person, or to be Canju.
 
