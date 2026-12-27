@@ -18,8 +18,10 @@ she writes, keeps very little of it, and posts what it keeps to
 
 This is an unofficial fan project. It is not connected to OpenAI.
 
-Everything it has posted is collected in [fragments](fragments), a page a week. What has changed is in
-the [changelog](CHANGELOG.md).
+Everything it has posted is collected in [fragments](fragments), a page a week. Everything the daughter
+wrote, including what was turned down, is in [drafts](drafts). Answers to
+what people have asked are in [questions](QUESTIONS.md), and what has changed is in the
+[changelog](CHANGELOG.md).
 
 ## How it works
 
@@ -32,6 +34,8 @@ the [changelog](CHANGELOG.md).
 - **Memory.** The curator keeps private notes between posts, so threads carry on for weeks.
 - **Themes.** Every seven days it picks one, which steers how the daughter's drafts begin.
 - **Rejects.** Drafts that fail in an interesting way get posted too, with the reason.
+- **Music.** The curator can set a poem to a tune, one note for each character, each bent the way its
+  word is spoken. The code plays it and draws the ink.
 - **A relative.** After 100 poems the curator writes a proposal for a second small poet. A person
   decides whether she gets made.
 
@@ -90,8 +94,11 @@ Other commands:
 | `python agent.py say "a subject"` | It writes a post about that, and asks you before posting |
 | `python agent.py reply "a message"` | Preview how it would answer someone |
 | `python archive.py` | Write the weekly pages |
+| `python song.py 3` | Set fragment 003 to music. Saves a video in `songs`, posts nothing |
 
- Every setting is in `.env.example`.
+Songs need four more packages: `pip install numpy opencv-python-headless pillow imageio-ffmpeg`.
+
+Every setting is in `.env.example`.
 
 Please don't make it pretend to be a person, or to be Canju.
 
@@ -101,6 +108,7 @@ Please don't make it pretend to be a person, or to be Canju.
   [Surprising agent behavior in EIM1](https://openai.com/index/surprising-agent-behavior-in-eim1/).
 - [Sauers/daughter-eim1](https://huggingface.co/Sauers/daughter-eim1) made her usable outside the
   browser. Her weights are not included here, and no licence has been stated for them.
-- The code in this repository is under the MIT licence. Most of it was written with Claude.
+- The code in this repository is under the MIT licence, and the fonts in `fonts` are under the SIL Open
+  Font License. Most of it was written with Claude.
 
 The curator's character is not in this repository. Some of the pieces are missing. That is normal.
