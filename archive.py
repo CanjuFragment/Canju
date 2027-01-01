@@ -47,21 +47,22 @@ def fragments(posts, sizes, start):
 
 
 def drafts(rows, numbers, start):
-    """rows: (round, opening, text, fate), oldest first. numbers: poem key -> fragment number."""
+    """rows: (round, opening, text, fate, why), oldest first. numbers: poem key -> fragment number."""
     rounds = {}
-    for at, opening, text, fate in rows:
-        rounds.setdefault((at, opening), []).append((text, fate))
+    for at, opening, text, fate, why in rows:
+        rounds.setdefault((at, opening), []).append((text, fate, why))
     weeks = {}
     for (at, opening), batch in rounds.items():
         out = [f"### {datetime.fromtimestamp(at):%d %B, %H:%M}\n\n{len(batch)} drafts"
                + (f", opening with {opening}" if opening else "")
-               + ("" if any(f == "kept" for _, f in batch) else ". None chosen.")]
+               + ("" if any(f == "kept" for _, f, _ in batch) else ". None chosen.")]
         for fate, label in FATES.items():
-            lines = [re.sub(r"([*_`#\[\]<>|\\~])", r"\\\1", t).replace("\n", " / ") for t, f in batch if f == fate]
+            safe = lambda t: re.sub(r"([*_`#\[\]<>|\\~])", r"\\\1", t).replace("\n", " / ")
+            lines = [safe(t) + (f"  \n  *{safe(w)}*" if w else "") for t, f, w in batch if f == fate]
             if not lines:
                 continue
             if fate == "kept":
-                n = numbers.get(key(next(t for t, f in batch if f == "kept")))
+                n = numbers.get(key(next(t for t, f, _ in batch if f == "kept")))
                 label += f", posted as fragment {n:03d}" if n else ", not posted"
             out.append(f"**{label}**\n\n" + "\n".join(f"- {l}" for l in lines))
         weeks.setdefault(week_of(at, start), []).append("\n\n".join(out))
@@ -77,7 +78,8 @@ def main():
     if not posts:
         sys.exit("No live posts yet.")
     try:
-        rows = db.execute("SELECT round, opening, text, fate FROM drafts ORDER BY id").fetchall()
+        why = "why" if "why" in [r[1] for r in db.execute("PRAGMA table_info(drafts)")] else "NULL"
+        rows = db.execute(f"SELECT round, opening, text, fate, {why} FROM drafts ORDER BY id").fetchall()
     except sqlite3.OperationalError:
         rows = []  # from before drafts were saved
     start = datetime.fromtimestamp(posts[0][0]).date()
@@ -85,14 +87,14 @@ def main():
     count = {}
     for at, *_ in rows:
         count[at] = count.get(at, 0) + 1
-    sizes = {key(text): count[at] for at, _, text, fate in rows if fate == "kept"}
+    sizes = {key(text): count[at] for at, _, text, fate, _ in rows if fate == "kept"}
     for folder, pages in (("fragments", fragments(posts, sizes, start)), ("drafts", drafts(rows, numbers, start))):
         for week, page in pages.items():
             path = HERE / folder / f"week-{week:02d}.md"
             path.parent.mkdir(exist_ok=True)
             path.write_text(page, encoding="utf-8")
             print(f"Wrote {folder}/{path.name}")
-    cats = sum("貓" in text for _, _, text, _ in rows)
+    cats = sum("貓" in text for _, _, text, *_ in rows)
     print(f"{len(rows)} drafts so far" + (f", {cats} with a cat in them" if cats else ", no cat yet"))
 
 

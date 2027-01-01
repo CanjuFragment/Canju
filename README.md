@@ -18,6 +18,8 @@ she writes, keeps very little of it, and posts what it keeps to
 
 This is an unofficial fan project. It is not connected to OpenAI.
 
+**New here? Start with [how to read her](READING.md).** It explains the poems so far, no Chinese needed.
+
 Everything it has posted is collected in [fragments](fragments), a page a week. Everything the daughter
 wrote, including what was turned down, is in [drafts](drafts). Answers to
 what people have asked are in [questions](QUESTIONS.md), and what has changed is in the
@@ -94,7 +96,11 @@ Other commands:
 | `python agent.py say "a subject"` | It writes a post about that, and asks you before posting |
 | `python agent.py reply "a message"` | Preview how it would answer someone |
 | `python archive.py` | Write the weekly pages |
-| `python song.py 3` | Set fragment 003 to music. Saves a video in `songs`, posts nothing |
+| `python song.py 3` | Set fragment 003 to music and film it. Saves a video in `songs`, posts nothing. `--ink` for the plain version |
+| `python song.py 3 --flow` | Turn the painted scenes into moving shots with Seedance, cut on the notes, through your own ModelArk account (`ARK_API_KEY`). Shows the price and asks first. `--flow-test` makes one short clip |
+| `python song.py 3 --live` | The same song for a band: a slow, heavy arrangement for erhu, pipa, zither, war drums and low guitars, which Seedance sings and films. It sings the Chinese, or the translation with `--english`, and it may drift from the notes. Shows the price and asks first. `--real` casts living-looking people, invented by Seedream, instead of porcelain figures. `--like FILE` keeps the voice and sound of a take you loved. `--live-tune` makes only the music, free. `--live-test` makes 12 seconds |
+| `python song.py 3 --sing` | Fit the English to the tune and save it as MIDI for a singing synthesiser. `--voice singing.wav` mixes the result back in |
+| `python agent.py once --kind song` | Preview the song it would post. `SONGS=yes` in `.env` makes one a week |
 
 Songs need four more packages: `pip install numpy opencv-python-headless pillow imageio-ffmpeg`.
 

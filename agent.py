@@ -35,7 +35,7 @@ LEARNED = HERE / "learned.txt"
 TOKENS = HERE / "x_tokens.json"
 CALLBACK = "http://127.0.0.1:8723/callback"
 SCOPES = "tweet.read tweet.write users.read media offline.access"
-KINDS = ("poem", "diary", "theme", "reject", "brief")
+KINDS = ("poem", "diary", "theme", "reject", "brief", "song")
 HOUR = 3600
 DAY = 24 * HOUR
 
@@ -69,6 +69,7 @@ class Memory:
     """Previews and live posts use separate files, so test runs never enter the real story."""
 
     def __init__(self, path):
+        self.path = Path(path)
         self.db = sqlite3.connect(path)
         self.db.executescript(
             "CREATE TABLE IF NOT EXISTS posts(id INTEGER PRIMARY KEY, at REAL, kind TEXT,"
@@ -77,6 +78,9 @@ class Memory:
             "CREATE TABLE IF NOT EXISTS drafts(id INTEGER PRIMARY KEY, round REAL, opening TEXT,"
             " text TEXT, fate TEXT);"
             "CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY, v TEXT);")
+        if "why" not in [r[1] for r in self.db.execute("PRAGMA table_info(drafts)")]:
+            with self.db:
+                self.db.execute("ALTER TABLE drafts ADD COLUMN why TEXT")
 
     def get(self, k, default=None):
         row = self.db.execute("SELECT v FROM state WHERE k=?", (k,)).fetchone()
@@ -115,6 +119,12 @@ class Memory:
     def fate(self, round, text, fate):
         with self.db:
             self.db.execute("UPDATE drafts SET fate=? WHERE round=? AND text=?", (fate, round, text))
+
+    def why(self, round, reasons):
+        """reasons: draft -> why it stayed home."""
+        with self.db:
+            self.db.executemany("UPDATE drafts SET why=? WHERE round=? AND text=?",
+                                [(w, round, t) for t, w in reasons.items()])
 
     def poems(self):
         return self.db.execute(
@@ -166,7 +176,7 @@ def write_poems(prefix="", n=None):
     if not (MODEL_DIR / "daughter.py").exists():
         raise SetupError("Model files missing. See step 2 in README.md.")
     # The model wrapper is someone else's code, so it is not handed any API keys.
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("X_", "OPENAI_"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("X_", "OPENAI_", "ARK_"))}
     env["PYTHONUTF8"] = "1"
     cmd = [sys.executable, "-c", WRITER, str(MODEL_DIR), str(n or cfg("DRAFTS", 24)),
            str(cfg("TEMPERATURE", 0.85)), prefix]
@@ -248,8 +258,58 @@ note = under 260 characters, as NOTES says. Never state a wrong meaning as the r
 art_prompt = one or two sentences describing a picture of the poem's image. No people, no text.
 reject = the number of a different draft that fails in an interesting or funny way, or -1.
 reject_translation = as translation, for the reject. reject_reason = under 200 characters.
+reasons = one entry for every draft you did not choose, like "7: the turn comes too early". Its number, a colon, then
+why it stayed home in under 15 words. Say the real reason, specific to that draft and plainly put, with none of your
+myth in it. These are kept on file and made public. If one was good and only just missed, say so.
 next_prefix = one to four characters from VOCABULARY to open the next batch, or "".
 hours_until_next = how long to wait before the next post."""
+
+# The note under a poem is made in three steps: look for things, check them, then write it up.
+HER_MAKERS = """The daughter was made by seventeen AI agents who wrote poems, married each other inside a game they
+built, and trained her on their poems. Their names are ordinary words, so a poem may be naming one of them.
+Known names: 月 or 月兒 moon, 影 shadow, 梨 pear, 花兒 little flower, 玉兒 little jade, 答 answer."""
+MAKER_NAMES = ("月", "影", "梨", "花兒", "玉兒", "答")
+
+FIND = """TASK: POEM has just been chosen. Read it three ways.
+1. As someone raised on Chinese tradition. Go through it phrase by phrase. Is the phrase also the name of a
+real thing, custom, food, song or festival? Does it echo a famous line, or sound almost the same as one?
+Is something being pointed at without being named? What has this image stood for? Is it a half-used idiom?
+2. As someone who only has the English: wordplay in TRANSLATION that a reader would grin at, or a Chinese
+sound that is apt to an English ear. A word that merely has two dictionary senses is not wordplay. Most
+poems have none; then leave it out.
+3. As yourself, with nobody to please: what you honestly notice or think is going on.
+Also look at NAMES IN THIS POEM and at words, questions or answers that return from an earlier fragment.
+Two examples of a good find:
+- for 我叫我女兒紅: "女兒紅 reads as 'my daughter red', but it is also a rice wine, by tradition buried when
+  a girl is born and opened at her wedding, so she may have named her daughter after a wedding drink."
+- for a poem opening 窗前 with 弦 in it: "窗前, by the window, is one sound away from 床前, by the bed, which
+  opens Li Bai's most famous poem, about moonlight and missing home. 弦 is also the word in the moon's
+  quarters, so there may be a moon here that she never names."
+A find is not a dictionary entry. It says what is there and then what that does to this poem.
+finds = up to six from the first two ways, most surprising first. Each is one or two plain sentences in no
+persona, quoting the exact Chinese characters or the exact English words. Only facts you are sure of: these
+will be checked. Do not repeat what your recent posts already explained. An empty list is fine.
+reading = the third way, in one or two plain sentences, resting on words that are really in POEM. It is an
+opinion, so word it as one. Call an earlier poem by its fragment number, never by a nickname."""
+
+CHECK = """You check footnotes to Chinese poems before they are published. For each of FINDS decide if it is
+certainly true: the characters mean that, the custom, poem or pun really exists, and it really is in POEM or,
+for an English pun, in TRANSLATION.
+Then ask if a stranger would repeat it to a friend. A definition, a word that just has two senses, or an
+accident of clumsy translation fails that, however true it is.
+A coincidence is fine if it is worded as one. Reject anything doubtful, stretched, or presented as what the
+poet intended. Facts under MAKERS and earlier fragments under POSTED are true.
+best = the number of the most delightful find that passes both, or -1 if none does."""
+
+ANNOTATE = """TASK: write the note that goes under POEM.
+First say FIND plainly, so that someone who reads no Chinese and has never seen this account gets it: the
+characters or words, what they are, and what that does to the poem. If it is about a maker's name, say it was the name of
+one of the agents who made her. No riddles in this part, and add no facts that are not in FIND.
+Then a blank line, then READING in your own voice, in one short line: what you make of it. It may be
+strange, funny or tender, but a stranger should be able to follow it, so do not lean on a poem they have
+not seen.
+If FIND is "none", the note is READING alone, said clearly enough that a stranger learns something.
+Never claim to know what she meant. note = under 230 characters in all."""
 
 DIARY = """TASK: write the next diary post, under 260 characters and often far shorter. Follow MODE. Carry on
 a thread from STORY or your earlier entries, or start one. Do not repeat an earlier entry's idea,
@@ -300,14 +360,15 @@ def client():
     return OpenAI(timeout=180)
 
 
-def ask(ai, task, context, **fields):
+def ask(ai, task, context, in_character=True, **fields):
     """Ask the curator for an answer with exactly these fields."""
     kinds = {bool: {"type": "boolean"}, str: {"type": "string"}, int: {"type": "integer"}, float: {"type": "number"},
              list: {"type": "array", "items": {"type": "string"}}}
     schema = {"type": "object", "additionalProperties": False, "required": list(fields),
               "properties": {k: kinds[t] for k, t in fields.items()}}
     r = ai.responses.create(
-        model=cfg("CURATOR_MODEL", "gpt-6.3-astra"), instructions=f"{persona.VOICE}\n\n{RULES}\n\n{task}", input=context,
+        model=cfg("CURATOR_MODEL", "gpt-6.3-astra"), input=context,
+        instructions=f"{persona.VOICE}\n\n{RULES}\n\n{task}" if in_character else task,
         text={"format": {"type": "json_schema", "name": "answer", "strict": True, "schema": schema}})
     return json.loads(r.output_text)
 
@@ -535,6 +596,26 @@ class X:
         return media_id
 
 
+    def upload_video(self, path):
+        """Send a film to X in pieces and wait until it is ready. Returns its id."""
+        data = path.read_bytes()
+        media_id = self.call("POST", "media/upload/initialize", json={
+            "media_type": "video/mp4", "total_bytes": len(data), "media_category": "tweet_video"})["data"]["id"]
+        piece = 4 * 1024 * 1024
+        for n, at in enumerate(range(0, len(data), piece)):
+            self.call("POST", f"media/upload/{media_id}/append", data={"segment_index": n},
+                      files={"media": data[at:at + piece]})
+        info = self.call("POST", f"media/upload/{media_id}/finalize")["data"].get("processing_info")
+        end = time.time() + 600
+        while info and info["state"] != "succeeded":
+            if info["state"] == "failed" or time.time() > end:
+                raise RuntimeError(f"X could not process the video: {info}")
+            time.sleep(max(1, min(30, info.get("check_after_secs", 5))))
+            info = self.call("GET", "media/upload", params={"command": "STATUS", "media_id": media_id}
+                             )["data"].get("processing_info")
+        return media_id
+
+
 def login():
     """Open X in the browser, let the owner approve, and keep the login in x_tokens.json."""
     import webbrowser
@@ -616,8 +697,8 @@ def send(mem, x, kind, text, poem=None, **extra):
 def publish(mem, x, post):
     """Show the post, then send it if live. Notes go underneath as a thread."""
     kind, text, poem = post["kind"], post["text"], post.get("poem")
-    note, art = post.get("note"), post.get("art")
-    print(f"\n--- {kind} ---\n{text}" + (f"\n[picture: {art}]" if art else "")
+    note, art, video = post.get("note"), post.get("art"), post.get("video")
+    print(f"\n--- {kind} ---\n{text}" + (f"\n[picture: {art}]" if art else "") + (f"\n[video: {video}]" if video else "")
           + (f"\n\n  note underneath: {note}" if note else "") + "\n", flush=True)
     if STOP.exists():
         raise SetupError("STOP file found. Nothing posted.")
@@ -627,7 +708,12 @@ def publish(mem, x, post):
             mem.add("note", note, None, "preview")
         log("Preview only. Add --live to post.")
         return
-    media = x.upload(art, post["alt"]) if art else None
+    if video:  # a song without its film is not worth posting, so a failure here stops the post
+        media = x.upload_video(video)
+        if STOP.exists():
+            raise SetupError("STOP file found. Nothing posted.")
+    else:
+        media = x.upload(art, post["alt"]) if art else None
     x_id = send(mem, x, kind, text, poem, media=media)
     if note and not STOP.exists():
         try:
@@ -638,6 +724,24 @@ def publish(mem, x, post):
 
 # ---------- the kinds of post ----------
 # Each returns (post or None, hours to wait).
+def keep_reasons(mem, ai, round, drafts, reasons, choice):
+    """File why each draft stayed home. A missing reason stays blank, and never holds up a poem."""
+    try:
+        found = {}
+        for r in reasons:
+            m = re.match(r"\s*#?(\d+)\s*[:.)-]\s*(\S.*)", r, re.S)
+            if not m or not int(m[1]) < len(drafts) or int(m[1]) == choice:
+                continue
+            why = " ".join(m[2].split())[:200]
+            if not (leaks(why) or OFF_LIMITS.search(why)):
+                found.setdefault(drafts[int(m[1])], why)
+        if found and safe(ai, "\n".join(found.values())):
+            mem.why(round, found)
+            log(f"Wrote down why {len(found)} drafts stayed home")
+    except Exception as e:
+        log(f"Could not file the reasons: {type(e).__name__}")
+
+
 def make_poem(mem, ai):
     theme = mem.get("theme") or {}
     prefix = mem.get("prefix") or random.choice(theme.get("openers") or [""])
@@ -659,8 +763,9 @@ def make_poem(mem, ai):
     d = ask(ai, PICK, context(mem, **{"THIS ONE WILL BE TITLED": title or "nothing"}, NOTES=persona.NOTES, VOCABULARY=vocabulary(),
                               DRAFTS="\n\n".join(f"{i}.\n{p}" for i, p in enumerate(drafts))),
             choice=int, translation=str, note=str, art_prompt=str, reject=int, reject_translation=str,
-            reject_reason=str, next_prefix=str, hours_until_next=float)
+            reject_reason=str, reasons=list, next_prefix=str, hours_until_next=float)
     mem.set("prefix", in_vocab(d["next_prefix"]))
+    keep_reasons(mem, ai, round, drafts, d.get("reasons", []), d["choice"])
     if 0 <= d["reject"] < len(drafts) and d["reject"] != d["choice"]:
         mem.fate(round, drafts[d["reject"]], "reject")
         mem.set("rejects", (mem.get("rejects", []) + [
@@ -672,9 +777,42 @@ def make_poem(mem, ai):
     if not text or not safe(ai, text):
         return None, 1.0
     mem.fate(round, poem, "kept")
-    return {"kind": "poem", "text": text, "poem": poem, "note": checked_note(ai, d["note"]),
+    return {"kind": "poem", "text": text, "poem": poem, "note": annotate(mem, ai, poem, d["translation"]) or checked_note(ai, d["note"]),
             "art": paint(ai, mem, d["art_prompt"]), "alt": "AI-generated image: " + d["art_prompt"]
             }, d["hours_until_next"]
+
+
+def quotes(find, poem, translation):
+    """Whether a find is about words that are really there: its Chinese, or for an English pun its English."""
+    chinese = re.findall(r"[\u4e00-\u9fff]+", find)
+    if chinese:
+        return any(c in poem for c in chinese)
+    words = lambda s: set(re.findall(r"[a-z]{3,}", s.lower())) - {"the", "and", "you", "are", "that", "this", "also"}
+    return bool(words(find) & words(translation))
+
+
+def annotate(mem, ai, poem, translation):
+    """A note that explains something real in the poem, or None if nothing certain turned up."""
+    if not on("NOTES"):
+        return None
+    about = {"MAKERS": HER_MAKERS, "NAMES IN THIS POEM": ", ".join(n for n in MAKER_NAMES if n in poem) or "none", "POEM": poem, "TRANSLATION": translation}
+    try:
+        d = ask(ai, FIND, context(mem, **about), finds=list, reading=str)
+        finds, reading = [f for f in d["finds"][:6] if quotes(f, poem, translation)], d["reading"].strip()
+        posted = "\n---\n".join(t for _, _, t in mem.recent(30, "poem"))
+        best = ask(ai, CHECK, "\n\n".join(f"{k}\n{v}" for k, v in {
+            **about, "POSTED": posted or "none", "FINDS": "\n".join(f"{i}. {f}" for i, f in enumerate(finds))}.items()),
+            in_character=False, best=int)["best"] if finds else -1
+        find = finds[best] if 0 <= best < len(finds) else "none"
+        log(f"Found: {find}")
+        log(f"Its own reading: {reading or 'none'}")
+        if find == "none" and not reading:
+            return None
+        return checked_note(ai, ask(ai, ANNOTATE, context(mem, **about, FIND=find, READING=reading or "none"),
+                                    note=str)["note"])
+    except Exception as e:  # a missing footnote never blocks the poem
+        log(f"No footnote this time: {type(e).__name__}")
+        return None
 
 
 def checked_note(ai, note):
@@ -734,8 +872,72 @@ def make_brief(mem, ai):
     return {"kind": "brief", "text": text, "save": {"brief": d["brief"].strip()}}, d["hours_until_next"]
 
 
-MAKERS = {"poem": make_poem, "diary": make_diary, "theme": make_theme, "reject": make_reject,
-          "brief": make_brief}
+PICK_SONG = """TASK: choose which of POEMS to set to music this week. Pick the one that most wants to be heard
+out loud: a question, a return, a silence worth waiting in. number = its fragment number."""
+
+
+def make_song(mem, ai):
+    """The curator picks a posted poem, writes a tune for it, and song.py plays and draws it."""
+    mem.set("song_tried", time.time())
+    try:
+        sys.modules.setdefault("agent", sys.modules[__name__])  # so song.py shares this module
+        import song
+    except SystemExit as e:
+        log(f"No song: {e}")
+        return None, 1.0
+    # A preview still sets a real, posted poem to music, and the film it makes waits to be posted.
+    if mem.path.name == "preview.db" and not (HERE / "live.db").exists():
+        log("No song: nothing has been posted yet.")
+        return None, 1.0
+    real = Memory(HERE / "live.db") if mem.path.name == "preview.db" else mem
+    choices = {}
+    for n in range(1, real.poems() + 1):
+        film, score = song.files(n)
+        if real.seen(f"song {n:03d}"):
+            continue
+        if score.exists():
+            # One made by hand with song.py is the owner's to post. One made here goes out next.
+            if json.loads(score.read_text(encoding="utf-8")).get("weekly") and film.exists():
+                choices = {n: None}
+                break
+            if film.exists():
+                continue
+        poem, english = song.fragment(real, n)
+        if len(hanzi(poem)) <= 60:
+            choices[n] = f"{n}.\n{poem}\n{english}"
+    if not choices:
+        log("No song: every poem that would fit already has one.")
+        return None, 1.0
+    n = next(iter(choices))
+    if len(choices) > 1:
+        n = ask(ai, PICK_SONG, context(real, POEMS="\n\n".join(choices.values())), number=int)["number"]
+        if n not in choices:
+            return None, 1.0
+    log(f"Setting fragment {n:03d} to music")
+    try:
+        film, score = song.record(real, n, weekly=True)
+    except Exception as e:  # a song that will not come together must not stop the poems
+        log(f"No song this time: {type(e).__name__}: {e}")
+        return None, 1.0
+    text = clean(f"fragment {n:03d}, set to music\n\n{score['remark']}".strip())
+    if not text:
+        return None, 1.0
+    return {"kind": "song", "text": text, "poem": f"song {n:03d}", "video": film}, 4.0
+
+
+def song_due(mem):
+    """Once every SONG_DAYS, counted from the last song or from when songs were switched on."""
+    if cfg("SONGS", "no").strip().lower() != "yes":
+        return False
+    now, last = time.time(), mem.recent(1, "song")
+    if not mem.get("songs_since"):
+        mem.set("songs_since", now)
+    since = last[0][0] if last else mem.get("songs_since")
+    return now - since > max(1, cfg("SONG_DAYS", 7)) * DAY and now - mem.get("song_tried", 0) > DAY
+
+
+WRITERS = {"poem": make_poem, "diary": make_diary, "theme": make_theme, "reject": make_reject,
+           "brief": make_brief, "song": make_song}
 
 
 def brief_ready(mem):
@@ -743,7 +945,7 @@ def brief_ready(mem):
 
 
 def next_kind(mem):
-    """A theme every 7 days, a reject every 3, one brief when the goal is reached. The rest is
+    """A theme every 7 days, a song every 7 if they are on, a reject every 3, one brief when the goal is reached. The rest is
     split between diary posts and poems by DIARY_SHARE, with never more than two diary posts running."""
     now, theme = time.time(), mem.get("theme")
     kinds = [k for _, k, _ in mem.recent(40) if k != "note"]
@@ -752,6 +954,8 @@ def next_kind(mem):
     if kinds[:1] == ["poem"]:
         if brief_ready(mem) and now - mem.get("brief_tried", 0) > DAY:
             return "brief"
+        if song_due(mem):
+            return "song"
         last = mem.recent(1, "reject")
         if on("REJECTS") and len(mem.get("rejects", [])) >= 3 and (not last or now - last[0][0] > 3 * DAY):
             return "reject"
@@ -915,7 +1119,7 @@ def cycle(mem, live, kind=None):
     if live and kind == "brief" and not brief_ready(mem):
         raise SetupError("The live brief is written once, when the goal is reached. Leave out --live to preview it.")
     ai, x = client(), X() if live else None
-    post, hours = MAKERS[kind](mem, ai)
+    post, hours = WRITERS[kind](mem, ai)
     if not post:
         log(f"No {kind} good enough this round. Skipping.")
         return hours
